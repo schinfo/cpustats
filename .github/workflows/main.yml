@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
 
     steps:
       # GitHub Actionsのタイムラインの可視化
@@ -51,3 +53,29 @@ jobs:
         with:
           name: CpuStats-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      # Eigene Release-Version, signiert mit dem eigenen Schluessel aus den Repository-Secrets
+      - name: Build signed release APK
+        if: ${{ env.HAS_SIGNING_KEY == 'true' }}
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+          {
+            echo "storeFile=release.keystore"
+            echo "storePassword=$SIGNING_STORE_PASSWORD"
+            echo "keyAlias=$SIGNING_KEY_ALIAS"
+            echo "keyPassword=$SIGNING_KEY_PASSWORD"
+          } >> app/gradle.properties
+          ./gradlew :app:assembleRelease
+          rm -f app/release.keystore
+
+      - name: Upload release APK
+        if: ${{ env.HAS_SIGNING_KEY == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: CpuStats-release-apk
+          path: app/build/outputs/apk/release/*.apk
